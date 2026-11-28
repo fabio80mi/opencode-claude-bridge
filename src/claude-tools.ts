@@ -117,7 +117,7 @@ export const PARAM_SNAKE_TO_CAMEL: Record<string, Record<string, string>> = {
     // Item shape differs — handled specially (activeForm → priority per item)
   },
   Skill: {
-    skill: "name", // Claude sends "skill" (the name), OpenCode expects "name"
+    skill: "id", // Claude sends "skill" (the name), OpenCode expects "id"
   },
 };
 
@@ -138,7 +138,7 @@ export const PARAM_CAMEL_TO_SNAKE: Record<string, Record<string, string>> = {
     include: "glob",
   },
   Skill: {
-    name: "skill",
+    id: "skill",
   },
 };
 

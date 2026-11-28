@@ -231,9 +231,9 @@ describe("translateToolArgsJsonString", () => {
     assert.deepEqual(out, { pattern: "hello", include: "*.ts", path: "/src" });
   });
 
-  it("renames skill → name for Skill and strips args (OpenCode skill has no args param)", () => {
+  it("renames skill → id for Skill and strips args (OpenCode skill has no args param)", () => {
     const out = translated("Skill", { skill: "commit", args: "-m fix" });
-    assert.deepEqual(out, { name: "commit" });
+    assert.deepEqual(out, { id: "commit" });
   });
 
   it("translates activeForm → priority INSIDE TodoWrite todos[]", () => {
@@ -729,9 +729,9 @@ describe("SSE processor: argument translation", () => {
     });
   });
 
-  it("translates skill → name and strips args for Skill", () => {
+  it("translates skill → id and strips args for Skill", () => {
     const out = runToolUse("Skill", ['{"skill": "commit", "args": "-m fix"}']);
-    assert.deepEqual(finalToolArgs(out, 1), { name: "commit" });
+    assert.deepEqual(finalToolArgs(out, 1), { id: "commit" });
   });
 
   it("leaves Bash args untouched", () => {
