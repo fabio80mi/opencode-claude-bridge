@@ -26,6 +26,7 @@ import {
   shouldInjectClaudeTools,
   stripAssistantPrefillForClaude,
   stripSystemCacheControl,
+  applyCacheBreakpoints,
 } from "./transport.js";
 import { createSseProcessor, parseSseEvent, buildSseEvent } from "./stream.js";
 
@@ -1073,5 +1074,85 @@ describe("rewriteSystemBlocksForModel", () => {
     const out = rewriteSystemBlocksForModel(blocks, "claude-opus-4-7");
     assert.deepEqual(out[0], nonText);
     assert.equal(out[1].text, "no identity line here");
+  });
+});
+
+describe("cache breakpoints", () => {
+  const marker = { type: "ephemeral" };
+  const text = (t: string, cc = false) => (cc ? { type: "text", text: t, cache_control: marker } : { type: "text", text: t });
+
+  it("keeps a marker on a trailing user text block with 1h ttl", () => {
+    const body = applyCacheBreakpoints({
+      messages: [
+        { role: "user", content: [text("a", true)] },
+        { role: "assistant", content: [text("b")] },
+        { role: "user", content: [text("c", true)] },
+      ],
+    }) as { messages: Array<{ content: Array<Record<string, unknown>> }> };
+    assert.deepEqual(body.messages[2].content[0].cache_control, { type: "ephemeral", ttl: "1h" });
+  });
+
+  it("keeps exactly the last 4 markers, all 1h, removing earliest first", () => {
+    const body = applyCacheBreakpoints({
+      tools: [{ name: "t1", cache_control: marker }],
+      system: [{ type: "text", text: "s", cache_control: marker }],
+      messages: [
+        { role: "user", content: [text("1", true), text("2", true)] },
+        { role: "assistant", content: [text("3", true)] },
+        { role: "user", content: [text("4", true)] },
+      ],
+    }) as {
+      tools: Array<Record<string, unknown>>;
+      system: Array<Record<string, unknown>>;
+      messages: Array<{ content: Array<Record<string, unknown>> }>;
+    };
+    const ttl1h = { type: "ephemeral", ttl: "1h" };
+    assert.equal(body.tools[0].cache_control, undefined);
+    assert.equal(body.system[0].cache_control, undefined);
+    assert.deepEqual(body.messages[0].content[0].cache_control, ttl1h);
+    assert.deepEqual(body.messages[0].content[1].cache_control, ttl1h);
+    assert.deepEqual(body.messages[1].content[0].cache_control, ttl1h);
+    assert.deepEqual(body.messages[2].content[0].cache_control, ttl1h);
+  });
+
+  it("leaves a request with no markers unchanged", () => {
+    const input = {
+      system: [{ type: "text", text: "s" }],
+      messages: [{ role: "user", content: [text("a")] }],
+    };
+    assert.deepEqual(applyCacheBreakpoints(structuredClone(input)), input);
+  });
+});
+
+describe("cache breakpoints through the request pipeline", () => {
+  it("keeps a 1h breakpoint on the trailing user text block and caps markers at 4", async (t) => {
+    t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({ account: { uuid: "fixture-account" } }), { headers: { "content-type": "application/json" } }));
+    const transport = createClaudeTransport({
+      resolve: async () => ({ access: "fixture-access", refresh: "fixture-refresh", expires: Date.now() + 3600000 }),
+      refresh: async () => { throw new Error("Unexpected token refresh"); },
+      dispose() {},
+    });
+    const request = await transport.request(new Request("https://api.anthropic.com/v1/messages", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "claude-opus-5-5",
+        system: [{ type: "text", text: "sys", cache_control: { type: "ephemeral" } }],
+        messages: [
+          { role: "user", content: [{ type: "text", text: "first", cache_control: { type: "ephemeral" } }] },
+          { role: "assistant", content: [{ type: "text", text: "reply", cache_control: { type: "ephemeral" } }] },
+          { role: "user", content: [{ type: "text", text: "hi", cache_control: { type: "ephemeral" } }] },
+        ],
+      }),
+    }));
+    const out = await request.json() as {
+      system: Array<Record<string, unknown>>;
+      messages: Array<{ content: Array<Record<string, unknown>> }>;
+    };
+    assert.deepEqual(out.messages.at(-1)!.content[0].cache_control, { type: "ephemeral", ttl: "1h" });
+    const markers = [
+      ...out.system,
+      ...out.messages.flatMap((m) => m.content),
+    ].filter((b) => "cache_control" in b).length;
+    assert.ok(markers <= 4, `expected <= 4 markers, got ${markers}`);
   });
 });

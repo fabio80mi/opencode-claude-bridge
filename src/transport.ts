@@ -155,6 +155,47 @@ export function stripSystemCacheControl(system: Array<{
         return rest;
     });
 }
+// Anthropic allows 4 cache_control breakpoints per request and needs one TTL
+// across them. Keep the LAST 4 (tools -> system -> messages order), since later
+// breakpoints cache the longest prefix. Every survivor gets the same 1h TTL.
+const MAX_CACHE_BREAKPOINTS = 4;
+export function applyCacheBreakpoints<T extends object>(body: T): T {
+    const request = body as {
+        tools?: unknown;
+        system?: unknown;
+        messages?: unknown;
+    };
+    const holders: Array<Record<string, unknown>> = [];
+    const collect = (items: unknown) => {
+        if (!Array.isArray(items))
+            return;
+        for (const item of items) {
+            if (item && typeof item === "object" && "cache_control" in item) {
+                holders.push(item as Record<string, unknown>);
+            }
+        }
+    };
+    collect(request.tools);
+    collect(request.system);
+    if (Array.isArray(request.messages)) {
+        for (const msg of request.messages) {
+            if (msg && typeof msg === "object")
+                collect((msg as {
+                    content?: unknown;
+                }).content);
+        }
+    }
+    const keep = new Set(holders.slice(-MAX_CACHE_BREAKPOINTS));
+    for (const holder of holders) {
+        if (keep.has(holder)) {
+            holder.cache_control = { type: "ephemeral", ttl: "1h" };
+        }
+        else {
+            delete holder.cache_control;
+        }
+    }
+    return body;
+}
 export function shouldInjectClaudeTools(input: {
     model?: string;
     requestUrl?: string;
@@ -543,7 +584,6 @@ export function createClaudeTransport(auth: ClaudeAuth) {
             else if (parsed.system && Array.isArray(parsed.system)) {
                 // Otherwise keep the existing prompt but shape it closer to Claude Code.
                 parsed.system = normalizeSystemBlocks(parsed.system);
-                parsed.system = stripSystemCacheControl(parsed.system);
             }
             // Keep OpenCode's default tool schemas for non-Claude targets.
             // Claude wire schemas are only useful for Anthropic-native
@@ -570,7 +610,6 @@ export function createClaudeTransport(auth: ClaudeAuth) {
                         if (block.type === "text" &&
                             typeof block.text === "string") {
                             block.text = maybeUnquoteText(block.text);
-                            delete block.cache_control;
                         }
                         if (block.type === "tool_use" && block.name) {
                             block.name = mapOutboundToolName(block.name);
@@ -584,6 +623,8 @@ export function createClaudeTransport(auth: ClaudeAuth) {
                     msg.content = sanitizeMessageContent(msg.content, parsed.thinking);
                 }
             }
+            // Final pass: cap breakpoints at Anthropic's limit of 4, keeping the latest.
+            applyCacheBreakpoints(parsed);
             // ── DEBUG: dump last message before fetch ──
             if (BRIDGE_DEBUG) {
                 const last = Array.isArray(parsed.messages)
