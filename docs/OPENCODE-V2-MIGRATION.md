@@ -16,7 +16,18 @@ Bridge 2.0.0 targets OpenCode 2.4.1. Runtime dependencies `@opencode/plugin` and
 
 Costs: the plugin now depends on the v2 SDK runtime dependency tree and must track its contract. Dependency installation reported 24 moderate advisories; no unrelated dependency upgrades or `npm audit fix` were applied. Existing synchronous CLI credential/token helpers remain synchronous.
 
-## Local evidence
+## Post-migration Skill and cache fixes
+
+- `97c1b53` corrects Skill arguments to Claude `skill` <-> OpenCode v2 `id` in both directions. OpenCode 2.4.1 requires `id`; sending `name` caused a missing-key error.
+- `acb74b5` stops deleting cache markers from message text and normalized system blocks. A final request-local pass keeps the last four surviving markers in tools/system/messages order, removes earlier ones, and normalizes survivors to `ephemeral` with a one-hour lifetime. The pass runs after message sanitization and does not add markers to unmarked requests.
+
+The four-breakpoint cap comes from Anthropic. A breakpoint caches the eligible prefix ending there, not just that block. The helper sees markers surviving earlier tool-schema and cached-system-prompt replacements; it does not restore markers discarded by those replacements.
+
+Uniform `1h` is a bridge policy for reuse across pauses longer than five minutes, not an API requirement. Mixed lifetimes are supported if longer lifetimes precede shorter ones. Public API cache-write pricing is 2x base input price for one hour versus 1.25x for five minutes. This is a cost/reuse tradeoff, not a guarantee of lower token consumption, and public API pricing does not establish Pro/Max subscription quota accounting. Source: [Anthropic prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
+
+The committed regressions cover inbound and streamed Skill arguments, cache-marker ordering and pruning, lifetime normalization, unmarked requests, and trailing-text marker preservation through the production request pipeline. The over-limit case is covered at helper level; the pipeline fixture has only four markers. There is no dedicated outbound Skill round-trip assertion. The read-only review did not rerun tests or make live API requests.
+
+## Original migration evidence
 
 - TypeScript compilation against the pinned v2 SDK passed.
 - All 110 tests passed, covering tools, prefill, prompts, fragmented SSE, production-path thinking policy, and native transport boundaries.

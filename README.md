@@ -14,7 +14,7 @@ Version 2.0.0 targets OpenCode v2.4.1. It uses native v2 integration, provider, 
 - Retain assistant-prefill removal, message cleanup, active-tool schemas, and tool argument translation. Add non-streaming response translation and propagate stream cancellation upstream.
 - Split initialization, authentication, and wire translation into `index.ts`, `auth.ts`, and `transport.ts`; pin SDK dependencies to 2.4.1 and update the live validator to load the package directory.
 
-Verification: the TypeScript build and all 110 tests passed. Isolated SDK and loopback HTTP checks covered initialization and all four request kinds. After deployment, the maintainer reported that the plugin appears to work in OpenCode v2. Browser-login and real token-refresh cases were not separately verified.
+Original v2 migration verification: the TypeScript build and all 110 tests passed. Isolated SDK and loopback HTTP checks covered initialization and all four request kinds. After deployment, the maintainer reported that the plugin appears to work in OpenCode v2. Browser-login and real token-refresh cases were not separately verified.
 
 ## Install from this repository
 
@@ -98,8 +98,18 @@ Additional shared-tool bridging handled by the bridge:
 
 - `Agent` / `task` — defaults missing `subagent_type` to `general`, strips unsupported Claude-only fields inbound, and strips OpenCode-only history fields outbound
 - `AskUserQuestion` / `question` — maps `multiSelect` <-> `multiple`
-- `Skill` — maps `skill` <-> `name`
+- `Skill`: maps Claude `{ skill: "commit" }` to OpenCode v2 `{ id: "commit" }`, and converts `id` back to `skill` in outbound history. OpenCode v2 requires `id`, not `name`.
 - `WebFetch` — best-effort bridge between Claude's `prompt` and OpenCode's `format` by using `markdown` inbound and synthesizing a Claude prompt outbound
+
+### Prompt caching
+
+For Anthropic OAuth requests, the bridge preserves `cache_control` on message text instead of stripping it. After request normalization, it keeps the last four surviving marked blocks in `tools` -> `system` -> `messages` order, removes earlier markers, and sets each remaining marker to `{ "type": "ephemeral", "ttl": "1h" }`. Requests with no surviving markers do not gain any. API-key traffic bypasses these rewrites.
+
+Four breakpoints is an Anthropic API limit, not a four-message cache limit. Each breakpoint covers the eligible prompt prefix through that block, including preceding tools, system instructions, and messages. More markers would not increase cache capacity.
+
+The uniform one-hour lifetime is this bridge's policy, intended to preserve reuse across agent or user pauses longer than five minutes. Anthropic also supports mixed lifetimes, with longer-lived breakpoints before shorter-lived ones. One-hour cache writes cost more under public API pricing; that does not establish Claude Pro/Max quota accounting. See [migration decisions and costs](docs/OPENCODE-V2-MIGRATION.md#post-migration-skill-and-cache-fixes) and [Anthropic prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
+
+This is provider-side prompt caching, separate from the captured system-prompt JSON file described above. Markers enable caching; actual hits still depend on a matching prefix, model minimums, and an unexpired entry.
 
 ### Agent type translation
 

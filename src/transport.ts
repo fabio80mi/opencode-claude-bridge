@@ -155,9 +155,8 @@ export function stripSystemCacheControl(system: Array<{
         return rest;
     });
 }
-// Anthropic allows 4 cache_control breakpoints per request and needs one TTL
-// across them. Keep the LAST 4 (tools -> system -> messages order), since later
-// breakpoints cache the longest prefix. Every survivor gets the same 1h TTL.
+// Keep the last 4 breakpoints in tools/system/messages order (Anthropic's limit).
+// Uniform 1h TTL is bridge policy; the API also allows correctly ordered mixed TTLs.
 const MAX_CACHE_BREAKPOINTS = 4;
 export function applyCacheBreakpoints<T extends object>(body: T): T {
     const request = body as {
