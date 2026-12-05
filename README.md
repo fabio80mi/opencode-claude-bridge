@@ -25,15 +25,17 @@ npm ci
 npm test
 ```
 
-Set the package directory in `~/.config/opencode/opencode.jsonc`, not `dist/index.js`:
+Deploy a complete verified copy to `~/.config/opencode/plugins/opencode-claude-bridge`. Include source, package metadata, lockfile, and matching build output. Install dependencies with `npm ci` and build with `npm run build` in a staging directory outside `plugins/`, then move the verified copy into place.
+
+Set the deployed package directory in `~/.config/opencode/opencode.jsonc`, not the development checkout or `dist/index.js`:
 
 ```json
 {
-  "plugins": ["/absolute/path/to/opencode-claude-bridge"]
+  "plugins": ["/home/ubuntu/.config/opencode/plugins/opencode-claude-bridge"]
 }
 ```
 
-Use this checkout as the configured plugin directory and build here. Keep previous code and configuration backed up before upgrading. Do not build an older installed copy: its source may not match its deployed `dist/`.
+Keep the development checkout and deployed copy separate. Tests and builds in the checkout must not replace the running plugin. Promote verified releases explicitly; never copy only `dist/` over stale source. Back up configuration and previous deployments outside `plugins/`: OpenCode auto-discovers renamed package directories there too.
 
 Reload OpenCode after deployment. An existing API-key or environment-variable connection stays selected. If no Anthropic connection is active and Claude CLI credentials are available, the bridge imports them through OpenCode's OAuth connection flow. Otherwise select Claude Pro / Max (OAuth) in the Anthropic integration to connect.
 
