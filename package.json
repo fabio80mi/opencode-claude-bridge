@@ -32,7 +32,7 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "@opencode/plugin": "2.4.1",
-    "@opencode/schema": "2.4.1"
+    "@opencode/plugin": "2.4.5",
+    "@opencode/schema": "2.4.5"
   }
 }

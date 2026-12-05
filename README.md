@@ -4,7 +4,7 @@
 
 Maintained at [fabio80mi/opencode-claude-bridge](https://github.com/fabio80mi/opencode-claude-bridge). It connects OpenCode to Claude using Claude Code credentials or a Claude Pro/Max OAuth login, and translates requests and tool calls between the two clients.
 
-Version 2.0.0 targets OpenCode v2.4.1. It uses native v2 integration, provider, and HTTP hooks. It does not support OpenCode v1. Migration decisions and verification boundaries: [docs/OPENCODE-V2-MIGRATION.md](docs/OPENCODE-V2-MIGRATION.md). Earlier prefill-fix history: [docs/OPENCODE-PREFILL-FIX.md](docs/OPENCODE-PREFILL-FIX.md).
+Version 2.0.0 targets OpenCode v2.4.5. It uses native v2 integration, provider, and HTTP hooks. It does not support OpenCode v1. Migration decisions and verification boundaries: [docs/OPENCODE-V2-MIGRATION.md](docs/OPENCODE-V2-MIGRATION.md). Earlier prefill-fix history: [docs/OPENCODE-PREFILL-FIX.md](docs/OPENCODE-PREFILL-FIX.md).
 
 ## Changes in 2.0.0
 
@@ -33,7 +33,7 @@ Set the package directory in `~/.config/opencode/opencode.jsonc`, not `dist/inde
 }
 ```
 
-For a separate installed copy, deploy the updated source, package metadata, and lockfile there, then run `npm ci` and `npm run build` in that directory. Keep a backup outside OpenCode's plugin-discovery directories. The source repository and deployed copy are separate; editing one does not update the other.
+Use this checkout as the configured plugin directory and build here. Keep previous code and configuration backed up before upgrading. Do not build an older installed copy: its source may not match its deployed `dist/`.
 
 Reload OpenCode after deployment. An existing API-key or environment-variable connection stays selected. If no Anthropic connection is active and Claude CLI credentials are available, the bridge imports them through OpenCode's OAuth connection flow. Otherwise select Claude Pro / Max (OAuth) in the Anthropic integration to connect.
 
@@ -140,7 +140,7 @@ The salt is hardcoded in Claude Code's source. This changes per conversation bec
 
 ## Requirements
 
-- [OpenCode](https://opencode.ai) v2.4.1, matching the pinned `@opencode/plugin` and `@opencode/schema` dependencies.
+- [OpenCode](https://opencode.ai) v2.4.5, matching the pinned `@opencode/plugin` and `@opencode/schema` dependencies.
 - For local builds: Node.js 22.15 or newer and npm.
 - For OAuth: Claude CLI installed and logged in (`claude login`), or browser OAuth.
 - macOS Keychain or Linux credential-file support for CLI credential import.
@@ -152,6 +152,7 @@ All OAuth and header parameters can be overridden via environment variables:
 | Variable | Default | Description |
 |---|---|---|
 | `ANTHROPIC_CLIENT_ID` | `9d1c250a-...` | OAuth client ID |
+| `ANTHROPIC_CLIENT_SECRET` | Unset | Optional OAuth client secret for confidential clients; omit for the default public CLI client |
 | `ANTHROPIC_TOKEN_URL` | `https://platform.claude.com/v1/oauth/token` | Token endpoint |
 | `ANTHROPIC_AUTHORIZE_URL` | `https://claude.ai/oauth/authorize` | Authorization endpoint |
 | `ANTHROPIC_CLI_VERSION` | Auto-detected from `claude --version` or `2.1.98` | Claude CLI version string |
@@ -165,6 +166,12 @@ All OAuth and header parameters can be overridden via environment variables:
 | `ANTHROPIC_SESSION_ID` | (generated) | Override session ID |
 
 Most users won't need to change these — the bridge auto-detects the installed Claude CLI version and uses matching defaults.
+
+## SDK 2.4.5 and upstream auth fixes
+
+Both SDK dependencies are pinned to 2.4.5. The fork integrates upstream `875985b` (form-encoded token requests), `4f30ac9` (optional client secret), `8a87554` (429/529 token retries), and `946dcae` (account-scoped Keychain lookup). Existing cache and Skill translation policies are retained.
+
+Token retries honor body `retry_after` values, preserve the final endpoint error, and return immediately when a requested wait exceeds ten seconds. Shorter waits still block the process. macOS credential lookup tries the current account first, skips MCP-only entries, then tries the historical lookup and credential-file fallback.
 
 ## Recent fixes
 

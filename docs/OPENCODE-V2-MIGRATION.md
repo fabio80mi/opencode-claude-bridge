@@ -2,7 +2,7 @@
 
 ## Target and compatibility
 
-Bridge 2.0.0 targets OpenCode 2.4.1. Runtime dependencies `@opencode/plugin` and `@opencode/schema` are pinned to that version; `package-lock.json` is shared by repository builds and deployment installs. This is a v2-only cutover. OpenCode v1 requires the previous package.
+Bridge 2.0.0 targets OpenCode 2.4.5. Runtime dependencies `@opencode/plugin` and `@opencode/schema` are pinned to that version; `package-lock.json` is shared by repository builds and deployment installs. This is a v2-only cutover. OpenCode v1 requires the previous package.
 
 ## Decisions and costs
 
@@ -12,7 +12,7 @@ Bridge 2.0.0 targets OpenCode 2.4.1. Runtime dependencies `@opencode/plugin` and
 - Register provider-scoped native `http.request` and `http.response` hooks for primary, compaction, title, and generate requests. API-key traffic and other providers bypass OAuth rewrites.
 - Preserve existing prefill cleanup, thinking-field sanitization, prompt/billing shaping, active-tool selection, bidirectional parameters, and fragment-aware SSE parsing. Stream transformation uses backpressure and forwards cancellation upstream. Error responses remain readable; non-streaming JSON tool calls are translated too.
 - Preserve native model definitions and add only missing legacy fallback models. Native provider schemas replace the v1 model-record shape.
-- Keep source and deployment separate. Back up the installed package outside plugin-discovery paths before replacing it; rebuild the installed copy. No configuration edit or automatic OpenCode restart is part of deployment.
+- Configure this checkout as the single source and build here. Back up the checkout and configuration before upgrading; preserve the old installed directory as `opencode-claude-bridge.stale` outside OpenCode's `plugins/` directory, which auto-discovers renamed package directories too. Change configuration and restart only after the upgraded checkout passes its checks.
 
 Costs: the plugin now depends on the v2 SDK runtime dependency tree and must track its contract. Dependency installation reported 24 moderate advisories; no unrelated dependency upgrades or `npm audit fix` were applied. Existing synchronous CLI credential/token helpers remain synchronous.
 
@@ -50,4 +50,4 @@ Enable `OPENCODE_CLAUDE_BRIDGE_DEBUG=true` before launching OpenCode for `/tmp/o
 
 ## Rollback
 
-The deployment backup path is reported when deployment completes. Stop OpenCode, move the failed installed directory aside, and restore the backup at the configured package path. A v1 backup restores the prior package, not compatibility with OpenCode v2. No configuration or credential-store rollback is needed because deployment does not edit either.
+The deployment backup path is reported when deployment completes. Stop OpenCode, restore the backed-up configuration, and move the preserved `opencode-claude-bridge.stale` directory back to its original installed-directory path before restarting. The checkout archive includes its pre-upgrade source, build output, lockfile, and Git history. No credential-store changes are part of this upgrade.

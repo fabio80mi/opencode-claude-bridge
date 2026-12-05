@@ -1,6 +1,6 @@
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import type { OAuthTokens } from "./oauth.js";
 import { refreshTokens } from "./oauth.js";
@@ -21,23 +21,47 @@ interface GetClaudeTokensOptions {
   logRefreshFailures?: boolean;
 }
 
+// MCP-only items can share the service name with Claude's OAuth credentials.
+export function selectClaudeCredentials(
+  candidates: Array<KeychainCredentials | null>,
+): KeychainCredentials | null {
+  for (const candidate of candidates) {
+    if (candidate?.claudeAiOauth) return candidate;
+  }
+  return null;
+}
+
+function readKeychainItem(account?: string): KeychainCredentials | null {
+  const args = ["find-generic-password", "-s", "Claude Code-credentials"];
+  if (account) args.push("-a", account);
+  args.push("-w");
+  try {
+    const raw = execFileSync("security", args, {
+      encoding: "utf8",
+      timeout: 5000,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return raw ? JSON.parse(raw) as KeychainCredentials : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Read Claude CLI credentials from macOS Keychain.
  * Falls back to ~/.claude/.credentials.json on other platforms.
  */
 export function readClaudeCredentials(): KeychainCredentials | null {
   if (process.platform === "darwin") {
+    let account: string | undefined;
     try {
-      const raw = execSync(
-        'security find-generic-password -s "Claude Code-credentials" -w 2>/dev/null',
-        { encoding: "utf8", timeout: 5000 },
-      ).trim();
-      if (raw && raw !== "") {
-        return JSON.parse(raw) as KeychainCredentials;
-      }
+      account = userInfo().username;
     } catch {
-      // Keychain not available or entry missing
+      // A passwd entry may be absent for this uid.
     }
+    const scoped = account ? selectClaudeCredentials([readKeychainItem(account)]) : null;
+    const found = scoped ?? selectClaudeCredentials([readKeychainItem()]);
+    if (found) return found;
   }
 
   // Fallback: credentials file

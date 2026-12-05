@@ -3,7 +3,7 @@
 import http from "node:http";
 import https from "node:https";
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { readClaudeCredentials } from "../dist/keychain.js";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -50,25 +50,6 @@ Options:
 
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
-}
-
-function readClaudeCredentials() {
-  if (process.platform === "darwin") {
-    try {
-      const raw = execFileSync(
-        "security",
-        ["find-generic-password", "-s", "Claude Code-credentials", "-w"],
-        { encoding: "utf8", timeout: 5000 },
-      ).trim();
-      return JSON.parse(raw);
-    } catch {}
-  }
-
-  try {
-    return JSON.parse(readFileSync(join(homedir(), ".claude", ".credentials.json"), "utf8"));
-  } catch {
-    return null;
-  }
 }
 
 function getOAuthAccessToken() {

@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { execFileSync } from "node:child_process";
 import {
   CLIENT_ID,
+  CLIENT_SECRET,
   TOKEN_URL,
   AUTHORIZE_URL,
   MANUAL_REDIRECT_URL,
@@ -50,12 +51,35 @@ export function buildTokenCurlArgs(payload: string): string[] {
     "POST",
     TOKEN_URL,
     "-H",
-    "Content-Type: application/json",
+    "Content-Type: application/x-www-form-urlencoded",
     "-H",
     `User-Agent: ${USER_AGENT}`,
     "-d",
     payload,
   ];
+}
+
+export function getTokenRetryDelayMs(
+  status: number,
+  body: string,
+  attempt: number,
+  random = Math.random(),
+): number | null {
+  let requestedMs: number | null = null;
+  try {
+    const parsed = JSON.parse(body) as {
+      retry_after?: number | string;
+      error?: { retry_after?: number | string };
+    };
+    const seconds = Number(parsed.retry_after ?? parsed.error?.retry_after);
+    if (Number.isFinite(seconds) && seconds >= 0) requestedMs = seconds * 1000;
+  } catch {}
+
+  const delayMs = requestedMs ?? (status === 529
+    ? Math.min(2000 * 2 ** attempt, 8000)
+    : 1000 * 2 ** attempt + random * 1000);
+  // Token requests block OpenCode; let its retry loop handle waits over ten seconds.
+  return delayMs > 10_000 ? null : delayMs;
 }
 
 /**
@@ -66,9 +90,10 @@ function curlPost(
   body: Record<string, string>,
   retries = 3,
 ): { status: number; body: string } {
-  const payload = JSON.stringify(body);
+  const payload = new URLSearchParams(body).toString();
 
   for (let attempt = 0; attempt < retries; attempt++) {
+    let retryDelayMs: number;
     try {
       const result = execFileSync(
         "curl",
@@ -84,23 +109,24 @@ function curlPost(
       const status = parseInt(parts[parts.length - 1], 10);
       const responseBody = parts.slice(0, -1).join("\n__HTTP_STATUS__");
 
-      if (status !== 429 || attempt === retries - 1) {
+      if ((status !== 429 && status !== 529) || attempt === retries - 1) {
         return { status, body: responseBody };
       }
+      const delayMs = getTokenRetryDelayMs(status, responseBody, attempt);
+      if (delayMs === null) return { status, body: responseBody };
+      retryDelayMs = delayMs;
 
       console.error(
-        `[opencode-oauth] Token endpoint 429 (attempt ${attempt + 1}/${retries}), retrying...`,
+        `[opencode-oauth] Token endpoint ${status} (attempt ${attempt + 1}/${retries}), retrying...`,
       );
     } catch (err) {
       if (attempt === retries - 1) throw err;
+      retryDelayMs = 1000 * 2 ** attempt + Math.random() * 1000;
     }
-    sleep(1000 * Math.pow(2, attempt) + Math.random() * 1000);
+    sleep(retryDelayMs);
   }
 
-  return {
-    status: 429,
-    body: '{"error":{"type":"rate_limit_error","message":"Rate limited"}}',
-  };
+  throw new Error("Token endpoint request was not attempted");
 }
 
 export function extractOAuthErrorDetail(body: string): string {
@@ -309,21 +335,25 @@ export function exchangeCodeForTokens(
   verifier: string,
   redirectUri?: string,
 ): OAuthTokens {
-  const { status, body } = curlPost({
+  const body: Record<string, string> = {
     grant_type: "authorization_code",
     code,
     code_verifier: verifier,
     client_id: CLIENT_ID,
     redirect_uri: redirectUri || MANUAL_REDIRECT_URL,
-  });
-  return parseTokenResponse(status, body, "Token exchange");
+  };
+  if (CLIENT_SECRET) body.client_secret = CLIENT_SECRET;
+  const { status, body: responseBody } = curlPost(body);
+  return parseTokenResponse(status, responseBody, "Token exchange");
 }
 
 export function refreshTokens(refreshToken: string): OAuthTokens {
-  const { status, body } = curlPost({
+  const body: Record<string, string> = {
     grant_type: "refresh_token",
     refresh_token: refreshToken,
     client_id: CLIENT_ID,
-  });
-  return parseTokenResponse(status, body, "Token refresh");
+  };
+  if (CLIENT_SECRET) body.client_secret = CLIENT_SECRET;
+  const { status, body: responseBody } = curlPost(body);
+  return parseTokenResponse(status, responseBody, "Token refresh");
 }
